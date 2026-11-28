@@ -7,6 +7,7 @@ import {
   HiOutlineMenu,
   HiOutlineDocumentText,
   HiOutlineChartBar,
+  HiOutlinePhotograph,
 } from "react-icons/hi";
 
 export const sidebarOrganizer = [
@@ -46,6 +47,16 @@ export const sidebarOrganizer = [
     icon: HiOutlineChartBar,
     route: "/admin/revenue",
     hasChild: false,
+  },
+  {
+    label: "Photobooth",
+    icon: HiOutlinePhotograph,
+    hasChild: true,
+    children: [
+      { label: "Galeri foto", route: "/admin/photobooth" },
+      { label: "Kritik & saran", route: "/admin/photobooth/feedback" },
+      { label: "Pengaturan", route: "/admin/photobooth/settings" },
+    ],
   },
   {
     label: "Jadwal acara",

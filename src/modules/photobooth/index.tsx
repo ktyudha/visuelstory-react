@@ -5,18 +5,19 @@ import dayjs from "dayjs";
 import clsx from "clsx";
 import { COUNTS, FRAMES, renderFrame, slotCount, slotRatios, slotRects, type Frame, type Meta } from "./frames";
 import { ds, Mascot } from "./ds";
-import { sendFeedback, sendLink, uploadResult } from "./api";
+import { formattedCurrency } from "@helpers/currency";
+import { createSession, fetchPrice, sendFeedback, sendLink, uploadResult, type UploadExtra } from "@services/global/photobooth/api";
 import { connectPrinter, printCanvas, printerName, printerSupported, toThermalCanvas } from "./print";
 
 type Screen = "start" | "frame" | "shoot" | "review" | "wa" | "busy" | "done";
-type Settings = { brand: string; title: string; handle: string; price: string; facing: "user" | "environment"; autoPrint: boolean };
+type Settings = { brand: string; title: string; handle: string; facing: "user" | "environment"; autoPrint: boolean };
 
 const MAX_RETAKE = 2;
 const REVIEW_W = 520;
 const POSES = ["Pose bebas!", "Senyum lebar", "Gaya paling gokil", "Peluk / gandengan", "Tos bareng!", "Muka serius"];
 const IDLE_RESET = 90; // detik tanpa sentuhan sebelum kembali ke layar awal
 const TAGS = ["Seru banget", "Hasil bagus", "Printer lambat", "Kamera kurang jelas", "Frame kurang banyak", "Antrean lama"];
-const DEFAULTS: Settings = { brand: "Visuelstory", title: "", handle: "", price: "Rp 25.000", facing: "user", autoPrint: true };
+const DEFAULTS: Settings = { brand: "Visuelstory", title: "", handle: "", facing: "user", autoPrint: true };
 const KEY = "photobooth-settings";
 
 const loadSettings = (): Settings => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { return DEFAULTS; } };
@@ -128,6 +129,20 @@ function Keypad({ value, onChange }: { value: string; onChange: (v: string) => v
   );
 }
 
+/** Hitung mundur kembali ke awal. State-nya terpisah agar layar (dan kolom catatan) tidak dirender ulang tiap detik. */
+function DoneCountdown({ onDone }: { onDone: () => void }) {
+  const [left, setLeft] = useState(IDLE_RESET);
+  useEffect(() => {
+    const bump = () => setLeft(IDLE_RESET); // sentuhan / ketikan = pengunjung masih aktif
+    const t = setInterval(() => setLeft((l) => l - 1), 1000);
+    window.addEventListener("pointerdown", bump, true);
+    window.addEventListener("input", bump, true);
+    return () => { clearInterval(t); window.removeEventListener("pointerdown", bump, true); window.removeEventListener("input", bump, true); };
+  }, []);
+  useEffect(() => { if (left <= 0) onDone(); }, [left, onDone]);
+  return <button onClick={onDone} className={clsx(ds.btn2, "pb-rise px-8")} style={{ animationDelay: "650ms" }}>Selesai · kembali dalam {Math.max(left, 0)} dtk</button>;
+}
+
 /** Foto contoh hitam-putih (siluet) untuk memeriahkan layar awal. */
 function samplePortrait(ratio: number, seed: number) {
   const W = 360, H = Math.round(W / ratio), c = document.createElement("canvas");
@@ -163,6 +178,8 @@ function snap(video: HTMLVideoElement, box: { w: number; h: number }, g: Guide, 
 export default function Photobooth() {
   const [screen, setScreen] = useState<Screen>(() => (import.meta.env.DEV && (new URLSearchParams(location.search).get("s") as Screen)) || "start");
   const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [price, setPrice] = useState(0); // dari backend (diatur admin)
+  useEffect(() => { void fetchPrice().then(setPrice); }, []);
   const [showSettings, setShowSettings] = useState(false);
   const [cnt, setCnt] = useState<number>(3);
   const [frame, setFrame] = useState<Frame>(FRAMES[0]);
@@ -175,7 +192,6 @@ export default function Photobooth() {
   const [last, setLast] = useState<string | null>(null);
   const [qr, setQr] = useState<{ img: string; url: string } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [left, setLeft] = useState(IDLE_RESET);
   const [phone, setPhone] = useState("");
   const [phoneToSend, setPhoneToSend] = useState<string | null>(null);
   const [waState, setWaState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
@@ -185,7 +201,7 @@ export default function Photobooth() {
   const [tags, setTags] = useState<string[]>([]);
   const [comment, setComment] = useState("");
   const [fbDone, setFbDone] = useState(false);
-  const finalRef = useRef<{ blob: Blob } | null>(null);
+  const finalRef = useRef<{ blob: Blob; code: string; extra: UploadExtra } | null>(null);
   const shotsRef = useRef(shots);
   shotsRef.current = shots;
 
@@ -193,7 +209,7 @@ export default function Photobooth() {
   // Hanya development: ?s=done mengisi QR contoh agar layar akhir bisa dilihat tanpa melewati sesi
   useEffect(() => {
     if (!import.meta.env.DEV || new URLSearchParams(location.search).get("s") !== "done") return;
-    const url = `${location.origin}/p/K7M2Q`;
+    const url = `${location.origin}/photobooth/VS-291126-K7M2QX`;
     QRCode.toDataURL(url, { margin: 1, width: 560, errorCorrectionLevel: "L" }).then((img) => setQr({ url, img }));
   }, []);
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* abaikan */ } }, [settings]);
@@ -231,14 +247,6 @@ export default function Photobooth() {
     finalRef.current = null;
     setPhone(""); setSendAnim(false); setPhoneToSend(null); setWaState("idle"); setSess(null); setRating(0); setTags([]); setComment(""); setFbDone(false);
   }, []);
-
-  // Kembali otomatis ke awal setelah selesai
-  useEffect(() => {
-    if (screen !== "done") return;
-    setLeft(IDLE_RESET);
-    const t = setInterval(() => setLeft((l) => (l <= 1 ? (reset(), IDLE_RESET) : l - 1)), 1000);
-    return () => clearInterval(t);
-  }, [screen, reset]);
 
   const begin = () => { document.documentElement.requestFullscreen?.().catch(() => undefined); setScreen("frame"); };
   // Pilih frame = langsung mulai: tanpa tombol lanjut / tombol rana
@@ -281,27 +289,30 @@ export default function Photobooth() {
     setTarget(i); setRetaking(true); setScreen("shoot");
   };
 
-  const upload = async (blob: Blob) => {
+  const publish = async (blob: Blob, code: string, extra: UploadExtra) => {
     try {
-      const { id } = await uploadResult(blob);
-      const url = `${location.origin}/p/${id}`; // link pendek: mudah di-scan dan diketik
-      setSess({ id, url });
+      await uploadResult(code, blob, extra);
+      const url = `${location.origin}/photobooth/${code}`; // link: VS-DDMMYY-XXXXXX (kode dibuat backend)
+      setSess({ id: code, url });
       setQr({ url, img: await QRCode.toDataURL(url, { margin: 1, width: 560, errorCorrectionLevel: "L" }) });
       setFailed(false);
     } catch { setFailed(true); }
   };
 
-  // Selesai: cetak + unggah berjalan di latar sementara pengunjung mengisi nomor WhatsApp
+  // Selesai: backend membuat kode -> struk digambar + dicetak -> foto diunggah, sementara pengunjung mengisi nomor WhatsApp
   const finish = async () => {
-    setScreen("wa"); setPhone("");
-    await sleep(60);
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    setScreen("wa"); setPhone(""); setFailed(false);
+    if (finalRef.current) { void publish(finalRef.current.blob, finalRef.current.code, finalRef.current.extra); return; } // coba lagi: kode sudah ada
+    let code: string;
+    try { code = await createSession(); } catch { setFailed(true); return; }
     const m = meta(code);
     const full = renderFrame(frame, shots, m, 1152, false); // soft file berwarna
     const blob = await new Promise<Blob>((res) => full.toBlob((b) => res(b!), "image/jpeg", 0.92));
-    finalRef.current = { blob };
+    const toBlob = (c: HTMLCanvasElement) => new Promise<Blob>((res) => c.toBlob((b) => res(b!), "image/jpeg", 0.9));
+    const extra: UploadExtra = { shots: await Promise.all(shots.filter((c): c is HTMLCanvasElement => !!c).map(toBlob)), frame: frame.id, brand: settings.brand, title: settings.title, handle: settings.handle }; // foto asli: pengunjung bisa ganti frame
+    finalRef.current = { blob, code, extra };
     if (settings.autoPrint) void printCanvas(renderFrame(frame, shots, m, 576, true)); // diam-diam: tanpa dialog / pesan
-    void upload(blob);
+    void publish(blob, code, extra);
   };
   const proceed = (withPhone: boolean) => {
     if (!withPhone) { setScreen("busy"); return; }
@@ -314,7 +325,7 @@ export default function Photobooth() {
   useEffect(() => {
     if (!sess || !phoneToSend || waState !== "idle") return;
     setWaState("sending");
-    sendLink(sess.id, phoneToSend, sess.url).then((ok) => setWaState(ok ? "sent" : "failed")).catch(() => setWaState("failed"));
+    sendLink(sess.id, phoneToSend).then((ok) => setWaState(ok ? "sent" : "failed")).catch(() => setWaState("failed"));
   }, [sess, phoneToSend, waState]);
 
   const toggleTag = (t: string) => setTags((x) => (x.includes(t) ? x.filter((y) => y !== t) : [...x, t]));
@@ -353,7 +364,7 @@ export default function Photobooth() {
           <div className="relative z-10 flex shrink-0 items-end justify-center gap-[clamp(0.875rem,2.6vmin,1.75rem)]">
             <Mascot mood="happy" className="w-[clamp(5.5rem,18vmin,10rem)] shrink-0" />
             <div className="relative">
-              {settings.price && <span className="pb-sticker absolute -right-5 -top-7 z-10 rotate-6 rounded-xl border-[3px] border-neutral-950 bg-white px-3.5 py-1.5 text-[clamp(0.95rem,2.6vmin,1.4rem)] font-black leading-none shadow-[3px_3px_0_#171717]">{settings.price}</span>}
+              {price > 0 && <span className="pb-sticker absolute -right-5 -top-7 z-10 rotate-6 rounded-xl border-[3px] border-neutral-950 bg-white px-3.5 py-1.5 text-[clamp(0.95rem,2.6vmin,1.4rem)] font-black leading-none shadow-[3px_3px_0_#171717]">{formattedCurrency(price)}</span>}
               <button onClick={begin} aria-label="Mulai" className="pb-pulse flex items-center gap-4 rounded-full border-[4px] border-neutral-950 bg-[#c9a24a] px-[clamp(2.25rem,9vmin,4.5rem)] py-[clamp(1.1rem,3.4vmin,1.8rem)] text-[clamp(1.4rem,4vmin,2.2rem)] font-black tracking-[0.25em] text-neutral-950 transition active:translate-y-[6px]">
                 <span className="size-3 rounded-full bg-neutral-950" />START
               </button>
@@ -514,24 +525,6 @@ export default function Photobooth() {
               </div>
             </div>
 
-            {/* Ekspektasi: pesan yang akan diterima */}
-            <div className="rounded-2xl border-[3px] border-neutral-950 bg-[#f3e8c9] p-3 text-left">
-              <div className="mb-2 flex items-center gap-2 text-xs font-black">
-                <span className="grid size-6 place-items-center rounded-full bg-neutral-950 text-[#e3c777]"><MessageCircle className="size-3.5" /></span>
-                <span className="font-mono">{phone ? `+${fmtPhone(normPhone(phone))}` : "WhatsApp kamu"}</span>
-              </div>
-              <div className="relative rounded-xl rounded-tl-sm border-2 border-neutral-950 bg-white px-3 py-2 text-xs leading-snug">
-                {phone.length > 0 ? (
-                  <>
-                    <p className="pb-rise font-semibold">Hai! Foto Receipt Photobooth-mu sudah jadi.</p>
-                    <p className="pb-rise font-mono font-bold underline" style={{ animationDelay: "120ms" }}>{location.host}/p/XXXXX</p>
-                  </>
-                ) : (
-                  <span className="flex items-center gap-1 py-1" aria-label="Mengetik">{[0, 1, 2].map((i) => <span key={i} className="pb-typing size-2 rounded-full bg-neutral-400" style={{ animationDelay: `${i * 180}ms` }} />)}</span>
-                )}
-                {validPhone(phone) && <CheckCheck className="pb-pop-in absolute -bottom-2 right-2 size-5 rounded-full bg-white text-[#a98432]" />}
-              </div>
-            </div>
 
             <div className="flex h-14 items-center justify-center rounded-2xl border-[3px] border-neutral-950 bg-white px-4 font-mono text-[clamp(1.4rem,4vmin,2rem)] font-bold tracking-widest">
               {phone ? [...fmtPhone(phone)].map((ch, i) => (ch === " " ? <span key={i} className="w-3" /> : <span key={`${i}${ch}`} className="pb-pop-in inline-block">{ch}</span>)) : <span className="text-neutral-300">08xx xxxx xxxx</span>}
@@ -573,7 +566,7 @@ export default function Photobooth() {
       )}
 
       {screen === "done" && (
-        <div className="pb-screen absolute inset-0 overflow-y-auto overflow-x-hidden" onPointerDownCapture={() => setLeft(IDLE_RESET)} onInputCapture={() => setLeft(IDLE_RESET)}>
+        <div className="pb-screen absolute inset-0 overflow-y-auto overflow-x-hidden">
           {confetti.map((k, i) => <span key={i} aria-hidden className="pb-confetti pointer-events-none absolute top-0" style={{ left: `${k.left}%`, width: k.w, height: k.w * 1.8, background: k.c, animationDelay: `${k.delay}s`, animationDuration: `${k.dur}s`, transform: `rotate(${k.rot}deg)` }} />)}
           <div className="relative mx-auto flex min-h-full w-full max-w-md flex-col items-center justify-center gap-[clamp(0.875rem,2.6vmin,1.75rem)] p-[clamp(1rem,3.2vmin,2rem)] text-center landscape:max-w-5xl landscape:flex-row landscape:gap-[clamp(2rem,6vmin,5rem)]">
             {/* Kiri (landscape) / atas: ucapan + QR */}
@@ -593,7 +586,7 @@ export default function Photobooth() {
             ) : failed ? (
               <div className={clsx("flex flex-col items-center gap-3 p-6", glass)}>
                 <p className="font-semibold">Soft file belum terunggah</p>
-                <button onClick={() => finalRef.current && upload(finalRef.current.blob)} className={btn}>Coba lagi</button>
+                <button onClick={() => { setFailed(false); void finish(); }} className={btn}>Coba lagi</button>
               </div>
             ) : null}
             </div>
@@ -629,7 +622,7 @@ export default function Photobooth() {
               )}
             </div>
 
-            <button onClick={reset} className={clsx(ds.btn2, "pb-rise px-8")} style={{ animationDelay: "650ms" }}>Selesai · kembali dalam {left} dtk</button>
+            <DoneCountdown onDone={reset} />
             </div>
           </div>
         </div>
@@ -681,8 +674,8 @@ function SettingsPanel({ settings, onChange, onClose, meta }: { settings: Settin
     <div className="absolute inset-0 z-10 grid place-items-center bg-black/40 p-4 backdrop-blur-sm">
       <div className="max-h-full w-full max-w-md space-y-4 overflow-y-auto rounded-3xl bg-white p-5 shadow-2xl">
         <div className="flex items-center justify-between"><h3 className="flex items-center gap-2 font-semibold"><Settings className="size-4" />Pengaturan photobooth</h3><button onClick={onClose} aria-label="Tutup"><X className="size-5" /></button></div>
-        {(["brand", "title", "handle", "price"] as const).map((k) => (
-          <label key={k} className="block text-xs font-medium uppercase tracking-wide text-neutral-500">{({ brand: "Nama brand", title: "Judul acara (opsional)", handle: "Akun Instagram (opsional)", price: "Harga per sesi (kosong = disembunyikan)" })[k]}
+        {(["brand", "title", "handle"] as const).map((k) => (
+          <label key={k} className="block text-xs font-medium uppercase tracking-wide text-neutral-500">{({ brand: "Nama brand", title: "Judul acara (opsional)", handle: "Akun Instagram (opsional)" })[k]}
             <input value={settings[k]} onChange={(e) => set(k, e.target.value)} className={clsx(field, "mt-1 normal-case tracking-normal text-neutral-900")} />
           </label>
         ))}

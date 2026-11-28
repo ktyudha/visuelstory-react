@@ -204,7 +204,11 @@ export default function SidebarDefaultLayout({ children }: Props) {
               const label = (text: string) => <span className={clsx("truncate", collapsed && "sm:hidden")}>{text}</span>;
 
               if (sidebar.hasChild && sidebar.children) {
-                const activeChild = sidebar.children.some((c) => c.route.split("/")[2] === seg);
+                // anak aktif = route terpanjang yang cocok dengan path (mis. /admin/photobooth vs /admin/photobooth/feedback)
+                const best = sidebar.children
+                  .filter((c) => currentPath === c.route || currentPath.startsWith(c.route + "/"))
+                  .sort((a, b) => b.route.length - a.route.length)[0];
+                const activeChild = !!best;
                 const open = !collapsed && (openGroups[sidebar.label] ?? activeChild);
                 return (
                   <li key={sidebar.label}>
@@ -226,7 +230,7 @@ export default function SidebarDefaultLayout({ children }: Props) {
                     {open && (
                       <ul className="mt-1 space-y-1 border-l border-gray-200 pl-3 ml-5 dark:border-gray-700">
                         {sidebar.children.map((child) => {
-                          const active = child.route.split("/")[2] === seg;
+                          const active = best?.route === child.route;
                           return (
                             <li key={child.route}>
                               <Link to={child.route} onClick={() => setSidebarOpen(false)}

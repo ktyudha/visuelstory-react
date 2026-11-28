@@ -22,3 +22,8 @@ export { default as InvoiceShowPage } from "@modules/admin/invoice/Action/Show";
 export { default as CustomerPage } from "@modules/admin/customer";
 
 export { default as CustomerShowPage } from "@modules/admin/customer/Show";
+
+// Photobooth
+export { default as PhotoboothPage } from "@modules/admin/photobooth";
+export { default as PhotoboothFeedbackPage } from "@modules/admin/photobooth/Feedback";
+export { default as PhotoboothSettingsPage } from "@modules/admin/photobooth/Settings";

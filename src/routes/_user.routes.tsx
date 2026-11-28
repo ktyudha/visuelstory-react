@@ -47,9 +47,9 @@ export default [
   },
   // Studio Foto: terbuka untuk umum (tanpa login), semua diproses di browser
   { path: "/studio", element: <Customer.StudioPage /> },
-  // Receipt Photobooth (tablet) + halaman unduh soft file dari QR (link pendek /p/KODE)
+  // Receipt Photobooth (tablet) + halaman unduh soft file dari QR (link /photobooth/KODE)
   { path: "/photobooth", element: <Photobooth /> },
-  { path: "/p/:id", element: <PhotoboothResult /> },
+  { path: "/photobooth/:id", element: <PhotoboothResult /> },
   {
     path: "/links",
     element: <CustomLayout />,

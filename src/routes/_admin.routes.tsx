@@ -45,6 +45,11 @@ export default [
       // Rekap omzet
       { path: "revenue", element: <Admin.RevenuePage /> },
 
+      // Galeri photobooth
+      { path: "photobooth", element: <Admin.PhotoboothPage /> },
+      { path: "photobooth/feedback", element: <Admin.PhotoboothFeedbackPage /> },
+      { path: "photobooth/settings", element: <Admin.PhotoboothSettingsPage /> },
+
       // Event
       { path: "events", element: <Admin.EventPage /> },
 

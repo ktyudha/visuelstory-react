@@ -337,7 +337,7 @@ const resi = (n: number): Frame => ({
         barcode(c, px + iw * 0.36, fy + 30 * s, iw * 0.62, 100 * s, s * 1.2, m.code, p.ink);
         const q = 21, qs = 5.2 * s, qx = px + iw - q * qs, qy = fy + 20 * s, rnd = seeded(m.code + "q");
         for (let i = 0; i < q; i++) for (let j = 0; j < q; j++) { const finder = (i < 7 || i > 13) && (j < 7 || j > 13) && !(i > 13 && j > 13); if (finder ? (i % 14 === 0 || j % 14 === 0 || (i % 14 > 1 && i % 14 < 5 && j % 14 > 1 && j % 14 < 5) || (i > 13 && (i - 14) % 7 === 0)) && (i % 14 < 7 && j % 14 < 7) : rnd() > 0.5) { c.fillStyle = "#000"; c.fillRect(qx + i * qs, qy + j * qs, qs, qs); } }
-        text(c, `NO. RESI  VS-${m.code}`, W / 2, fy + 188 * s, `800 ${24 * s}px ${MONO}`, p.ink, "center", 2 * s);
+        text(c, `NO. RESI  ${m.code}`, W / 2, fy + 188 * s, `800 ${24 * s}px ${MONO}`, p.ink, "center", 2 * s);
         text(c, m.when, W / 2, fy + 224 * s, `${18 * s}px ${MONO}`, p.ink);
         text(c, "Terima kasih sudah mampir", W / 2, fy + 282 * s, `${26 * s}px ${HAND}`, p.ink);
       },

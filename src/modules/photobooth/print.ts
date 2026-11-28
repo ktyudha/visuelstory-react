@@ -1,6 +1,6 @@
 /**
  * Cetak ke Epson TM-T20 (ESC/POS) lewat WebUSB, tanpa dialog cetak.
- * Perangkat cukup dipilih SEKALI (di pengaturan kiosk); setelah itu izin diingat browser
+ * Perangkat cukup dipilih SEKALI (di pengaturan photobooth); setelah itu izin diingat browser
  * dan cetak berjalan diam-diam. Butuh Chrome/Edge (desktop atau Android). iOS/Safari tidak mendukung WebUSB.
  */
 interface UsbEndpoint { endpointNumber: number; direction: "in" | "out"; type: string }
