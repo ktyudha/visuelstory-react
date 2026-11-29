@@ -71,7 +71,7 @@ export default function PhotoboothResult() {
     return () => { if (gifUrl.current) URL.revokeObjectURL(gifUrl.current); };
   }, [code]);
 
-  const meta = useMemo<Meta | null>(() => res && ({
+  const meta = useMemo<Meta | null>(() => !res ? null : ({
     brand: res.meta.brand ?? "Visuelstory", title: res.meta.title ?? "", subtitle: "", handle: res.meta.handle ?? "",
     when: dayjs(res.createdAt).format("DD.MM.YYYY HH:mm"), date: dayjs(res.createdAt).format("DD.MM.YY"), code: res.id,
   }), [res]);

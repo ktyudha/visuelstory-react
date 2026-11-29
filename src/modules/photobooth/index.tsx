@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Check, CheckCheck, ChevronLeft, Delete, MessageCircle, Pointer, Printer, QrCode, Send, Sparkles, Star, RotateCcw, Settings, X } from "lucide-react";
+import { Camera, Check, ChevronLeft, Delete, MessageCircle, Pointer, Printer, QrCode, Send, Sparkles, Star, RotateCcw, Settings, X } from "lucide-react";
 import QRCode from "qrcode";
 import dayjs from "dayjs";
 import clsx from "clsx";
