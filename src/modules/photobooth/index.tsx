@@ -51,7 +51,8 @@ function useCamera(active: boolean, facing: Settings["facing"]) {
     // dan mode 4:3 memakai seluruh sensor (sudut pandang lebih lebar daripada 16:9).
     const ratio = window.innerWidth / window.innerHeight;
     navigator.mediaDevices?.getUserMedia({
-      video: { facingMode: facing, aspectRatio: { ideal: ratio }, width: { ideal: portrait ? 1080 : 1920 } }, audio: false,
+      // resizeMode "none": jangan potong+perbesar digital — browser hanya boleh memilih mode asli sensor (sumber zoom mendadak)
+      video: { facingMode: facing, aspectRatio: { ideal: ratio }, width: { ideal: portrait ? 1080 : 1920 }, resizeMode: { ideal: "none" } } as MediaTrackConstraints, audio: false,
     })
       .then((s) => {
         if (dead) return s.getTracks().forEach((t) => t.stop());
