@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import useSWR from "swr";
 import dayjs from "dayjs";
 import clsx from "clsx";
-import { HiOutlineCheckCircle, HiOutlineChatAlt2, HiStar } from "react-icons/hi";
+import { HiOutlineCheckCircle, HiOutlineChatAlt2, HiOutlineTrash, HiStar } from "react-icons/hi";
+import ConfirmDelete from "../shared/ConfirmDelete";
 import { panel } from "../shared/invoice-ui";
 import { Pagination, StatCard, http, useStats } from "./shared";
 
@@ -23,6 +24,8 @@ export default function Feedback() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [del, setDel] = useState<Fb | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const stats = useStats();
   const { data, isLoading, mutate } = useSWR<Res>(["/admin/photobooth-feedback", status, page, perPage], () =>
@@ -30,6 +33,12 @@ export default function Feedback() {
 
   // halaman terakhir habis (mis. setelah hapus): mundur otomatis
   useEffect(() => { if (data && page > data.meta.last_page && data.meta.last_page >= 1) setPage(data.meta.last_page); }, [data, page]);
+  const remove = async () => {
+    if (!del) return;
+    setDeleting(true);
+    try { await http().delete(`/admin/photobooth-feedback/${del.id}`); await Promise.all([mutate(), stats.mutate()]); setDel(null); } finally { setDeleting(false); }
+  };
+
   const send = async (id: number) => {
     setBusy(true); setErr("");
     try { await http().post(`/admin/photobooth-feedback/${id}/reply`, { message: msg.trim() }); setOpen(null); setMsg(""); await Promise.all([mutate(), stats.mutate()]); }
@@ -63,9 +72,12 @@ export default function Feedback() {
               <span className="font-mono text-xs font-bold text-gray-900 dark:text-white">{f.session_id ?? "Tanpa kode"}</span>
               <span className="text-xs text-gray-500">{dayjs(f.created_at).format("DD MMM YYYY HH:mm")}</span>
             </div>
+            <div className="flex items-center gap-2">
             {f.replied
               ? <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-900"><HiOutlineCheckCircle />Sudah dibalas</span>
               : <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:ring-amber-900">Belum dibalas</span>}
+            <button onClick={() => setDel(f)} aria-label="Hapus masukan" title="Hapus" className="grid size-8 cursor-pointer place-items-center rounded-md border border-red-200 text-red-600 hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950"><HiOutlineTrash /></button>
+            </div>
           </div>
           {f.tags.length > 0 && <div className="flex flex-wrap gap-1.5">{f.tags.map((t) => <span key={t} className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-700 dark:bg-gray-700 dark:text-gray-200">{t}</span>)}</div>}
           {f.comment && <p className="text-sm text-gray-800 dark:text-gray-200">“{f.comment}”</p>}
@@ -98,6 +110,7 @@ export default function Feedback() {
       ))}
 
       {data && <Pagination page={page} last={data.meta.last_page} total={data.meta.total} perPage={perPage} sizes={[10, 20, 50]} onPage={setPage} onSize={(n) => { setPerPage(n); setPage(1); }} />}
+      <ConfirmDelete open={!!del} busy={deleting} title="Hapus kritik & saran ini?" description={del?.replied ? "Masukan dan catatan balasannya dihapus permanen. Pesan WhatsApp yang sudah terkirim tidak ikut terhapus." : "Masukan ini dihapus permanen."} onConfirm={remove} onClose={() => setDel(null)} />
     </div>
   );
 }
