@@ -40,33 +40,51 @@ function useBox() {
 const fit = (ratio: number, maxW: number, maxH: number) => { const w = Math.max(0, Math.min(maxW, maxH * ratio)); return { w, h: w / ratio }; };
 
 /** Kamera (portrait diutamakan untuk tablet); dimatikan otomatis saat layar bukan "shoot". */
+type CamInfo = { w: number; h: number; zoom?: number; zoomMin?: number; resizes: number; label: string };
+
 function useCamera(active: boolean, facing: Settings["facing"]) {
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState("");
+  const [info, setInfo] = useState<CamInfo | null>(null);
   useEffect(() => {
     if (!active) return;
-    let dead = false, stream: MediaStream | undefined;
+    let dead = false, stream: MediaStream | undefined, timer: number | undefined, resizes = 0;
     const portrait = window.innerHeight >= window.innerWidth;
     // Rasio kamera = rasio layar: tidak ada yang terpotong (object-cover) sehingga tidak terlihat ter-zoom,
     // dan mode 4:3 memakai seluruh sensor (sudut pandang lebih lebar daripada 16:9).
     const ratio = window.innerWidth / window.innerHeight;
-    navigator.mediaDevices?.getUserMedia({
-      // resizeMode "none": jangan potong+perbesar digital — browser hanya boleh memilih mode asli sensor (sumber zoom mendadak)
-      video: { facingMode: facing, aspectRatio: { ideal: ratio }, width: { ideal: portrait ? 1080 : 1920 }, resizeMode: { ideal: "none" } } as MediaTrackConstraints, audio: false,
-    })
+    // Safari/WebKit (iPad, iPhone) memotong + memperbesar gambar sendiri bila rasio/tinggi yang diminta bukan mode asli
+    // sensor -> terlihat ter-zoom. Di sana cukup minta lebar saja: rasio asli sensor dipakai, tanpa potongan.
+    const webkit = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Safari/.test(navigator.userAgent) && !/Chrome|Chromium|Android|Edg/.test(navigator.userAgent)) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const constraints: MediaTrackConstraints = webkit
+      ? { facingMode: facing, width: { ideal: portrait ? 1080 : 1920 } }
+      // resizeMode "none": jangan potong+perbesar digital — browser hanya boleh memilih mode asli sensor
+      : { facingMode: facing, aspectRatio: { ideal: ratio }, width: { ideal: portrait ? 1080 : 1920 }, resizeMode: { ideal: "none" } } as MediaTrackConstraints;
+    navigator.mediaDevices?.getUserMedia({ video: constraints, audio: false })
       .then((s) => {
         if (dead) return s.getTracks().forEach((t) => t.stop());
         stream = s; setError("");
-        // Sebagian perangkat membuka kamera dengan zoom > 1x: paksa ke zoom terkecil (sudut paling lebar)
         const track = s.getVideoTracks()[0];
-        const zoom = (track?.getCapabilities?.() as { zoom?: { min: number } } | undefined)?.zoom;
-        if (zoom) track.applyConstraints({ advanced: [{ zoom: zoom.min } as MediaTrackConstraintSet] }).catch(() => undefined);
-        if (video.current) { video.current.srcObject = s; video.current.play().catch(() => undefined); }
+        const zoomCap = (track?.getCapabilities?.() as { zoom?: { min: number } } | undefined)?.zoom;
+        const lockZoom = () => { if (zoomCap) track.applyConstraints({ advanced: [{ zoom: zoomCap.min } as MediaTrackConstraintSet] }).catch(() => undefined); };
+        const read = () => {
+          const st = track.getSettings() as MediaTrackSettings & { zoom?: number };
+          setInfo({ w: st.width ?? 0, h: st.height ?? 0, zoom: st.zoom, zoomMin: zoomCap?.min, resizes, label: track.label });
+          // Perangkat bisa mengubah zoom sendiri (auto-framing): kembalikan ke yang terlebar
+          if (zoomCap && st.zoom !== undefined && st.zoom > zoomCap.min + 0.01) lockZoom();
+        };
+        lockZoom();
+        const v = video.current;
+        if (v) {
+          v.srcObject = s; v.play().catch(() => undefined);
+          v.onresize = () => { resizes++; console.info("[photobooth] resolusi kamera berubah", v.videoWidth, "x", v.videoHeight); read(); };
+        }
+        read(); timer = window.setInterval(read, 1000);
       })
       .catch(() => setError("Kamera tidak bisa diakses. Izinkan akses kamera di browser."));
-    return () => { dead = true; stream?.getTracks().forEach((t) => t.stop()); };
+    return () => { dead = true; window.clearInterval(timer); if (video.current) video.current.onresize = null; stream?.getTracks().forEach((t) => t.stop()); };
   }, [active, facing]);
-  return { video, error };
+  return { video, error, info };
 }
 
 type Printable = { color: string; mono: string };
@@ -223,7 +241,7 @@ export default function Photobooth() {
   useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* abaikan */ } }, [settings]);
 
   const mirror = settings.facing === "user";
-  const { video, error: camError } = useCamera(screen === "shoot", settings.facing);
+  const { video, error: camError, info: camInfo } = useCamera(screen === "shoot", settings.facing);
   const [shootRef, shootBox] = useBox();
   const [reviewRef, reviewBox] = useBox();
   const meta = useCallback((code = "000000"): Meta => ({ brand: settings.brand, title: settings.title, subtitle: "", handle: settings.handle, when: dayjs().format("DD.MM.YYYY HH:mm"), date: dayjs().format("DD.MM.YY"), code }), [settings]);
@@ -636,7 +654,7 @@ export default function Photobooth() {
         </div>
       )}
 
-      {showSettings && <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} meta={meta} />}
+      {showSettings && <SettingsPanel settings={settings} onChange={setSettings} onClose={() => setShowSettings(false)} meta={meta} camInfo={camInfo} />}
     </div>
   );
 }
@@ -661,7 +679,7 @@ function LongPress({ onLong, children }: { onLong: () => void; children: React.R
   );
 }
 
-function SettingsPanel({ settings, onChange, onClose, meta }: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void; meta: (c?: string) => Meta }) {
+function SettingsPanel({ settings, onChange, onClose, meta, camInfo }: { settings: Settings; onChange: (s: Settings) => void; onClose: () => void; meta: (c?: string) => Meta; camInfo: CamInfo | null }) {
   const [printer, setPrinter] = useState<string | null>(null);
   const [msg, setMsg] = useState("");
   useEffect(() => { printerName().then(setPrinter).catch(() => undefined); }, []);
@@ -695,6 +713,7 @@ function SettingsPanel({ settings, onChange, onClose, meta }: { settings: Settin
         </label>
         <div className="space-y-2 rounded-xl bg-neutral-100 p-3 text-sm">
           <p className="font-medium">Printer: {printer ?? "belum terhubung"}</p>
+          <p className="font-mono text-[11px] text-neutral-500">Kamera: {camInfo ? `${camInfo.w}×${camInfo.h} · zoom ${camInfo.zoom ?? "n/a"}${camInfo.zoomMin !== undefined ? ` (min ${camInfo.zoomMin})` : ""} · ubah resolusi ${camInfo.resizes}×` : "belum aktif (buka layar foto dulu)"}</p>
           {!printerSupported() && <p className="text-xs text-red-600">Browser ini tidak mendukung WebUSB (iOS/Safari/Firefox). Pakai Chrome di Android atau desktop.</p>}
           <div className="flex gap-2">
             <button onClick={connect} disabled={!printerSupported()} className="flex-1 rounded-full bg-neutral-900 py-2 text-white disabled:opacity-40">Hubungkan printer</button>
