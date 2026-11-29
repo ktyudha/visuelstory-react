@@ -47,12 +47,19 @@ function useCamera(active: boolean, facing: Settings["facing"]) {
     if (!active) return;
     let dead = false, stream: MediaStream | undefined;
     const portrait = window.innerHeight >= window.innerWidth;
+    // Rasio kamera = rasio layar: tidak ada yang terpotong (object-cover) sehingga tidak terlihat ter-zoom,
+    // dan mode 4:3 memakai seluruh sensor (sudut pandang lebih lebar daripada 16:9).
+    const ratio = window.innerWidth / window.innerHeight;
     navigator.mediaDevices?.getUserMedia({
-      video: { facingMode: facing, width: { ideal: portrait ? 1080 : 1920 }, height: { ideal: portrait ? 1920 : 1080 } }, audio: false,
+      video: { facingMode: facing, aspectRatio: { ideal: ratio }, width: { ideal: portrait ? 1080 : 1920 } }, audio: false,
     })
       .then((s) => {
         if (dead) return s.getTracks().forEach((t) => t.stop());
         stream = s; setError("");
+        // Sebagian perangkat membuka kamera dengan zoom > 1x: paksa ke zoom terkecil (sudut paling lebar)
+        const track = s.getVideoTracks()[0];
+        const zoom = (track?.getCapabilities?.() as { zoom?: { min: number } } | undefined)?.zoom;
+        if (zoom) track.applyConstraints({ advanced: [{ zoom: zoom.min } as MediaTrackConstraintSet] }).catch(() => undefined);
         if (video.current) { video.current.srcObject = s; video.current.play().catch(() => undefined); }
       })
       .catch(() => setError("Kamera tidak bisa diakses. Izinkan akses kamera di browser."));
